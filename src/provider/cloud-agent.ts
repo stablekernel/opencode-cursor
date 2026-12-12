@@ -1,4 +1,4 @@
-import type { AgentModeOption, ConversationStep, InteractionUpdate } from "@cursor/sdk";
+import type { AgentModeOption, ConversationStep, InteractionUpdate, RunError } from "@cursor/sdk";
 import { loadCursorSdk } from "../cursor-runtime.js";
 import { buildModelSelection } from "./controls.js";
 
@@ -45,6 +45,8 @@ export interface CloudAgentResult {
   status: string;
   /** The agent's final textual result, when present. */
   result?: string;
+  /** Terminal failure details when the run ended with status "error". */
+  error?: RunError;
   /** First PR url found across result branches (when `autoCreatePR`). */
   prUrl?: string;
   /** Per-repo branch/PR info reported by the run. */
@@ -127,6 +129,7 @@ export async function runCloudAgent(params: CloudAgentParams): Promise<CloudAgen
         agentId: agent.agentId,
         status: result.status,
         ...(result.result !== undefined ? { result: result.result } : {}),
+        ...(result.error !== undefined ? { error: result.error } : {}),
         ...(prUrl ? { prUrl } : {}),
         branches,
         ...(result.durationMs !== undefined ? { durationMs: result.durationMs } : {}),

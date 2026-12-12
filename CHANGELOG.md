@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Failed Cursor runs now surface `RunResult.error` details.** `@cursor/sdk`
+  attaches terminal failure reasons (such as usage limit errors) to
+  `result.error` (`{ message, code? }`) rather than `result.result`, so failed
+  runs previously collapsed to a bare `Cursor run ended with status "error"`.
+  `streamAgentTurn`, `sendAgentTurnSilently`, and `cursor_cloud_agent` now
+  surface `error.message` / `error.code` and preserve `err.code` for
+  classification.
+
 ## [0.10.4] — 2026-11-25
 
 Patch release: fixes the model list falling back to 4 models when the key

@@ -289,6 +289,26 @@ describe("buildCursorTools", () => {
     expect(out.metadata.prUrl).toBeNull();
   });
 
+  it("surfaces error details when the cloud run finishes with status 'error'", async () => {
+    runCloudAgent.mockResolvedValue({
+      agentId: "bc-err",
+      status: "error",
+      error: { message: "usage limit reached", code: "resource_exhausted" },
+      branches: [],
+      progress: ["status: error"],
+    });
+    const tools = buildCursorTools(withKey);
+
+    const out = (await tools.cursor_cloud_agent!.execute(
+      { prompt: "p", repoUrl: "https://github.com/o/r" } as any,
+      ctx(vi.fn().mockResolvedValue(undefined)),
+    )) as { output: string; metadata: Record<string, unknown> };
+
+    expect(out.output).toContain("Cloud agent bc-err — error");
+    expect(out.output).toContain("Error: [resource_exhausted] usage limit reached");
+    expect(out.metadata.status).toBe("error");
+  });
+
   it("returns a sanitized failure (not a throw) when the cloud run errors", async () => {
     runCloudAgent.mockRejectedValue(new Error("network down"));
     const tools = buildCursorTools(withKey);

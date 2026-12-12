@@ -1,5 +1,10 @@
 import type { AgentModeOption, SDKUserMessage } from "@cursor/sdk";
-import type { AgentLike, AgentRunLike, AgentSendOptions } from "./agent-backend.js";
+import type {
+  AgentLike,
+  AgentRunLike,
+  AgentRunResult,
+  AgentSendOptions,
+} from "./agent-backend.js";
 import { classifyError } from "./error-classify.js";
 import { pluginLog } from "./log-bridge.js";
 
@@ -58,6 +63,31 @@ export interface StreamAgentTurnOptions {
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
+}
+
+/**
+ * Build an Error from a failed/non-finished Cursor run, surfacing
+ * `result.error` (`message` / `code`) when available and falling back to
+ * `result.result`. Also attaches `err.code` so {@link classifyError} can
+ * classify coded failures (e.g. `agent_not_found`).
+ */
+function buildRunFailureError(result: AgentRunResult): Error {
+  const errorMessage = result.error?.message?.trim();
+  const errorCode = result.error?.code?.trim();
+  const resultText = result.result?.trim();
+  const detail = errorMessage || resultText;
+  const formattedDetail =
+    errorCode && (!detail || !detail.startsWith(`[${errorCode}]`))
+      ? detail
+        ? `[${errorCode}] ${detail}`
+        : `[${errorCode}]`
+      : detail;
+  const suffix = formattedDetail ? `: ${formattedDetail}` : "";
+  const err = new Error(`Cursor run ended with status "${result.status}"${suffix}`);
+  if (errorCode) {
+    (err as Error & { code?: string }).code = errorCode;
+  }
+  return err;
 }
 
 /** Sum two usage reports (either may be absent). */
@@ -354,6 +384,7 @@ export async function* streamAgentTurn(
             updates: counts,
             status: result.status,
             resultLen: (result.result ?? "").length,
+            ...(result.error ? { error: result.error } : {}),
           });
         }
         // Superseded by a watchdog force-resend: this run is abandoned.
@@ -361,9 +392,7 @@ export async function* streamAgentTurn(
         if (result.status === "error") {
           // Surface the failure instead of finishing silently — a silent stop
           // leaves opencode showing dangling tool calls with no explanation.
-          throw new Error(
-            `Cursor run ended with status "error"${result.result ? `: ${result.result}` : ""}`,
-          );
+          throw buildRunFailureError(result);
         }
         // A cancelled run finishes without fabricating final text.
         push({ type: "finish", ...(result.status === "cancelled" ? {} : { text: result.result }) });
@@ -573,9 +602,7 @@ export async function sendAgentTurnSilently(
       // Anything else ("error", an external "cancelled", unknown states) means
       // the message was NOT delivered; treating it as success would leave the
       // session record claiming the agent saw a message it never received.
-      throw new Error(
-        `Cursor run ended with status "${result.status}"${result.result ? `: ${result.result}` : ""}`,
-      );
+      throw buildRunFailureError(result);
     }
     return usage;
   } finally {

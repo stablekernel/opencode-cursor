@@ -132,8 +132,16 @@ export function buildCursorTools(deps: CursorToolDeps): Record<string, ToolDefin
           return `Cloud agent failed: ${errorMessage(err)}`;
         }
 
+        const errMsg = result.error?.message?.trim();
+        const errCode = result.error?.code?.trim();
+        const errorLine =
+          errMsg || errCode
+            ? `Error: ${errCode && (!errMsg || !errMsg.startsWith(`[${errCode}]`)) ? `[${errCode}] ` : ""}${errMsg ?? ""}`.trimEnd()
+            : undefined;
+
         const lines = [
           `Cloud agent ${result.agentId} — ${result.status}`,
+          ...(errorLine ? [errorLine] : []),
           ...(result.prUrl ? [`PR: ${result.prUrl}`] : []),
           ...(result.branches.length > 0
             ? [`Branches: ${result.branches.map((b) => b.branch ?? b.repoUrl).join(", ")}`]
