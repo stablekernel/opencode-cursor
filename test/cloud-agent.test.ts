@@ -137,9 +137,19 @@ describe("runCloudAgent", () => {
     expect(opts.cloud.workOnCurrentBranch).toBe(true);
   });
 
-  it("passes through a non-finished terminal status (error/cancelled)", async () => {
+  it("passes through a non-finished terminal status (error/cancelled) and forwards result.error", async () => {
     create.mockResolvedValue(
-      fakeAgent("bc-4", { id: "r", status: "error", result: "boom" }, [], ["running", "error"]),
+      fakeAgent(
+        "bc-4",
+        {
+          id: "r",
+          status: "error",
+          result: "boom",
+          error: { message: "usage limit reached", code: "resource_exhausted" },
+        },
+        [],
+        ["running", "error"],
+      ),
     );
 
     const r = await runCloudAgent({
@@ -150,6 +160,7 @@ describe("runCloudAgent", () => {
 
     expect(r.status).toBe("error");
     expect(r.result).toBe("boom");
+    expect(r.error).toEqual({ message: "usage limit reached", code: "resource_exhausted" });
     expect(r.prUrl).toBeUndefined();
     expect(r.branches).toEqual([]);
     expect(r.progress).toContain("status: error");

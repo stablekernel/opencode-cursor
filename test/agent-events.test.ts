@@ -6,6 +6,7 @@ import {
 	type CursorEvent,
 } from "../src/provider/agent-events.js";
 import type { AgentLike } from "../src/provider/agent-backend.js";
+import { classifyError } from "../src/provider/error-classify.js";
 
 const MESSAGE: SDKUserMessage = {
 	type: "user",
@@ -19,6 +20,7 @@ type OnDelta = (input: {
 interface FakeRunResult {
 	status: string;
 	result?: string;
+	error?: { message?: string; code?: string };
 }
 
 /** Build a fake agent (the {@link AgentLike} contract `streamAgentTurn`
@@ -68,6 +70,83 @@ describe("streamAgentTurn run terminal status", () => {
 		await expect(
 			collect(streamAgentTurn(agent, MESSAGE, { mode: "agent" })),
 		).rejects.toThrow(/error/i);
+	});
+
+	it("surfaces result.error.message when the run ends with status 'error' and no result text", async () => {
+		const agent = fakeAgent({
+			result: {
+				status: "error",
+				error: { message: "You've hit your usage limit" },
+			},
+		});
+		await expect(
+			collect(streamAgentTurn(agent, MESSAGE, { mode: "agent" })),
+		).rejects.toThrow(
+			'Cursor run ended with status "error": You\'ve hit your usage limit',
+		);
+	});
+
+	it("surfaces [code] message and attaches err.code from result.error", async () => {
+		const agent = fakeAgent({
+			result: {
+				status: "error",
+				error: { message: "agent expired", code: "agent_not_found" },
+			},
+		});
+		let caught: unknown;
+		try {
+			await collect(streamAgentTurn(agent, MESSAGE, { mode: "agent" }));
+		} catch (err) {
+			caught = err;
+		}
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).message).toBe(
+			'Cursor run ended with status "error": [agent_not_found] agent expired',
+		);
+		expect((caught as Error & { code?: string }).code).toBe("agent_not_found");
+		expect(classifyError(caught).kind).toBe("agent-not-found");
+	});
+
+	it("does not duplicate [code] when error.message already includes it", async () => {
+		const agent = fakeAgent({
+			result: {
+				status: "error",
+				error: {
+					message: "[rate_limited] too many requests",
+					code: "rate_limited",
+				},
+			},
+		});
+		await expect(
+			collect(streamAgentTurn(agent, MESSAGE, { mode: "agent" })),
+		).rejects.toThrow(
+			'Cursor run ended with status "error": [rate_limited] too many requests',
+		);
+	});
+
+	it("prefers result.error.message over result.result when both are present", async () => {
+		const agent = fakeAgent({
+			result: {
+				status: "error",
+				result: "partial output",
+				error: { message: "upstream failure" },
+			},
+		});
+		await expect(
+			collect(streamAgentTurn(agent, MESSAGE, { mode: "agent" })),
+		).rejects.toThrow('Cursor run ended with status "error": upstream failure');
+	});
+
+	it("surfaces [code] when only result.error.code is set", async () => {
+		const agent = fakeAgent({
+			result: {
+				status: "error",
+				error: { code: "resource_exhausted" },
+			},
+		});
+		await expect(
+			collect(streamAgentTurn(agent, MESSAGE, { mode: "agent" })),
+		).rejects.toThrow('Cursor run ended with status "error": [resource_exhausted]');
 	});
 
 	it("completes without throwing when the run is cancelled", async () => {
@@ -180,6 +259,26 @@ describe("sendAgentTurnSilently", () => {
 		await expect(
 			sendAgentTurnSilently(agent, MESSAGE, { mode: "agent" }),
 		).rejects.toThrow(/error/i);
+	});
+
+	it("surfaces result.error.message and attaches err.code on silent run failure", async () => {
+		const agent = fakeAgent({
+			result: {
+				status: "error",
+				error: { message: "usage limit reached", code: "resource_exhausted" },
+			},
+		});
+		let caught: unknown;
+		try {
+			await sendAgentTurnSilently(agent, MESSAGE, { mode: "agent" });
+		} catch (err) {
+			caught = err;
+		}
+		expect(caught).toBeInstanceOf(Error);
+		expect((caught as Error).message).toBe(
+			'Cursor run ended with status "error": [resource_exhausted] usage limit reached',
+		);
+		expect((caught as Error & { code?: string }).code).toBe("resource_exhausted");
 	});
 
 	it("throws when the run ends 'cancelled' without our abort (message never delivered)", async () => {

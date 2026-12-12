@@ -188,6 +188,19 @@ describe("SidecarClient", () => {
     ]);
   });
 
+  it("preserves run.wait() error details across the process boundary", async () => {
+    const client = makeClient();
+    const agent = await client.createAgent(CREATE_OPTIONS);
+    const run = await agent.send(
+      { type: "user", text: "run-error" },
+      { mode: "agent" },
+    );
+    await expect(run.wait()).resolves.toMatchObject({
+      status: "error",
+      error: { message: "usage limit reached", code: "resource_exhausted" },
+    });
+  });
+
   it("rejects in-flight requests when the client is disposed", async () => {
     const client = makeClient();
     const agent = await client.createAgent(CREATE_OPTIONS);

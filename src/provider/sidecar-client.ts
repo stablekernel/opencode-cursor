@@ -10,9 +10,22 @@ import { spawn, type ChildProcessByStdio } from "node:child_process";
 import { createInterface, type Interface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
+/** Terminal error details attached to a failed Cursor run. */
+export interface AgentRunError {
+  message?: string;
+  code?: string;
+}
+
+/** Terminal outcome of a Cursor run (`run.wait()`). */
+export interface AgentRunResult {
+  status: string;
+  result?: string;
+  error?: AgentRunError;
+}
+
 /** Minimal run surface the provider consumes (subset of the SDK's Run). */
 export interface AgentRunLike {
-  wait(): Promise<{ status: string; result?: string }>;
+  wait(): Promise<AgentRunResult>;
   cancel(): void | Promise<void>;
 }
 
@@ -53,7 +66,7 @@ interface Pending {
   reject: (err: Error) => void;
   /** Streaming hooks for "send" requests. */
   onUpdate?: (update: Record<string, unknown> & { type: string }) => void;
-  onResult?: (result: { status: string; result?: string }) => void;
+  onResult?: (result: AgentRunResult) => void;
   onStreamError?: (err: Error) => void;
 }
 
@@ -182,7 +195,7 @@ export class SidecarClient {
     if (ev === "result") {
       this.pending.delete(id);
       this.updateRefs();
-      pending.onResult?.(msg["result"] as { status: string; result?: string });
+      pending.onResult?.(msg["result"] as AgentRunResult);
       return;
     }
     if (ev === "error") {
@@ -253,10 +266,10 @@ export class SidecarClient {
     options?: AgentSendOptions,
   ): Promise<AgentRunLike> {
     let settle!: {
-      resolve: (r: { status: string; result?: string }) => void;
+      resolve: (r: AgentRunResult) => void;
       reject: (e: Error) => void;
     };
-    const waited = new Promise<{ status: string; result?: string }>((resolve, reject) => {
+    const waited = new Promise<AgentRunResult>((resolve, reject) => {
       settle = { resolve, reject };
     });
     // Avoid unhandled-rejection noise when the consumer never calls wait().
